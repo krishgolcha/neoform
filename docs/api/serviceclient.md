@@ -23,7 +23,9 @@ Args:
     api_key: The Tinker API key. Defaults to the `TINKER_API_KEY` environment
         variable, then to the stored credentials.
     default_headers_overrides: Headers sent with every request, on top of the ones
-        the SDK derives from environment variables.
+        the SDK derives from environment variables. Set `TINKER_EXTRA_HEADERS`
+        to a JSON object of header names and values to add headers to every SDK
+        request; values in `default_headers_overrides` take precedence.
     **kwargs: Unsupported and ignored, with a warning. Passing them will be an
         error in a future version of the SDK.
 

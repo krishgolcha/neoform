@@ -12,7 +12,11 @@ import pytest
 from tinker._exceptions import APIStatusError
 from tinker.lib._auth_token_provider import ApiKeyAuthProvider, AuthTokenProvider
 from tinker.lib.client_connection_pool_type import ClientConnectionPoolType
-from tinker.lib.internal_client_holder import ClientConnectionPool, InternalClientHolder
+from tinker.lib.internal_client_holder import (
+    ClientConnectionPool,
+    InternalClientHolder,
+    _get_default_headers,
+)
 from tinker.types.client_config_response import ClientConfigResponse as _ClientConfigResponse
 from tinker.types.client_dynamic_config_response import (
     ClientDynamicConfigResponse as _ClientDynamicConfigResponse,
@@ -289,9 +293,51 @@ def test_close_is_idempotent() -> None:
     assert holder._closed
 
 
+def test_extra_headers_are_read_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(
+        "TINKER_EXTRA_HEADERS",
+        '{"Modal-Key": "key", "Modal-Secret": "secret", "CF-Access-Client-Id": "generic-id"}',
+    )
+    monkeypatch.setenv("CLOUDFLARE_ACCESS_CLIENT_ID", "cloudflare-id")
+
+    assert _get_default_headers() == {
+        "Modal-Key": "key",
+        "Modal-Secret": "secret",
+        "CF-Access-Client-Id": "cloudflare-id",
+    }
+
+
+@pytest.mark.parametrize(
+    "extra_headers",
+    [
+        "not-json",
+        "[]",
+        '{"X-Tenant-Id": 123}',
+        '{"X-Tenant-Id": null}',
+    ],
+)
+def test_extra_headers_require_a_json_string_mapping(
+    monkeypatch: pytest.MonkeyPatch,
+    extra_headers: str,
+) -> None:
+    monkeypatch.setenv("TINKER_EXTRA_HEADERS", extra_headers)
+
+    with pytest.raises(
+        ValueError,
+        match=("TINKER_EXTRA_HEADERS must be a JSON object with string header names and values"),
+    ):
+        _get_default_headers()
+
+
 def test_default_headers_overrides_apply_over_env_headers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv(
+        "TINKER_EXTRA_HEADERS",
+        '{"X-Tenant-Id": "env-tenant", "X-Gateway-Id": "gateway"}',
+    )
     monkeypatch.setenv("CLOUDFLARE_ACCESS_CLIENT_ID", "env-id")
     monkeypatch.setenv("CLOUDFLARE_ACCESS_CLIENT_SECRET", "env-secret")
     holder = _make_holder(
@@ -303,11 +349,13 @@ def test_default_headers_overrides_apply_over_env_headers(
         "CF-Access-Client-Id": "override-id",
         "CF-Access-Client-Secret": "env-secret",
         "X-Tenant-Id": "t",
+        "X-Gateway-Id": "gateway",
     }
     assert holder._constructor_kwargs["default_headers"] == expected
     # Shadow holders keep the overrides but derive env headers from their own env.
     monkeypatch.delenv("CLOUDFLARE_ACCESS_CLIENT_ID")
     monkeypatch.delenv("CLOUDFLARE_ACCESS_CLIENT_SECRET")
+    monkeypatch.delenv("TINKER_EXTRA_HEADERS")
     with (
         patch.object(InternalClientHolder, "_session_heartbeat", new_callable=AsyncMock),
         patch.object(

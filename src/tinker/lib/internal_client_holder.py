@@ -15,7 +15,7 @@ import traceback
 import weakref
 from collections.abc import Coroutine, Generator
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, TypeVar
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, TypeVar, cast
 
 import httpx
 
@@ -249,7 +249,24 @@ class BytesSemaphore:
 
 
 def _get_default_headers() -> dict[str, str]:
-    headers = {}
+    headers: dict[str, str] = {}
+    if extra_headers_json := os.environ.get("TINKER_EXTRA_HEADERS"):
+        try:
+            extra_headers: object = json.loads(extra_headers_json)
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                "TINKER_EXTRA_HEADERS must be a JSON object with string header names and values"
+            ) from error
+        if not isinstance(extra_headers, dict):
+            raise ValueError(
+                "TINKER_EXTRA_HEADERS must be a JSON object with string header names and values"
+            )
+        for key, value in cast(dict[object, object], extra_headers).items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                raise ValueError(
+                    "TINKER_EXTRA_HEADERS must be a JSON object with string header names and values"
+                )
+            headers[key] = value
     if client_id := os.environ.get("CLOUDFLARE_ACCESS_CLIENT_ID"):
         headers["CF-Access-Client-Id"] = client_id
     if client_secret := os.environ.get("CLOUDFLARE_ACCESS_CLIENT_SECRET"):
